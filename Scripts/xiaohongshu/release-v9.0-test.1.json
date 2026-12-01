@@ -1,0 +1,104 @@
+{
+  "version": "9.0-test.1",
+  "date": "2026-12-01",
+  "rollbackCommit": "dc5e0da759e5822b5c66c9fbe3ee94177ce798f0",
+  "phoneValidation": "pending",
+  "files": [
+    {
+      "path": "Scripts/xhs-merged-v9.0-test.1.js",
+      "sha256": "974314c517ee02b2bfe983b67db18a0f38051a3d8d02e28a959bbf4fedf9e612"
+    },
+    {
+      "path": "Scripts/xhs-merged.js",
+      "sha256": "974314c517ee02b2bfe983b67db18a0f38051a3d8d02e28a959bbf4fedf9e612"
+    },
+    {
+      "path": "Scripts/xhs-quality-candidates-v9.0-test.1.js",
+      "sha256": "044aff312d5b81ef8e07702b153370fce4267fa21eebc319ca70cfa313c32c10"
+    },
+    {
+      "path": "Scripts/xiaohongshu/.gitignore",
+      "sha256": "9321c1e68b672f652f72d277c6ab4dd02c1c79747c7d571e1f81facdc3c57b32"
+    },
+    {
+      "path": "Scripts/xiaohongshu/README.md",
+      "sha256": "01b07567e56e8bfb8d1ca797c9204f9d52ed7429e597e292b7aa7b22b79a91e0"
+    },
+    {
+      "path": "Scripts/xiaohongshu/src/video-save/candidate-task.js",
+      "sha256": "044aff312d5b81ef8e07702b153370fce4267fa21eebc319ca70cfa313c32c10"
+    },
+    {
+      "path": "Scripts/xiaohongshu/src/video-save/candidates.js",
+      "sha256": "0e8de955ab0555d2ec578df20e9cc603f3c9fc7a381a95ab76ba259249f79a57"
+    },
+    {
+      "path": "Scripts/xiaohongshu/src/video-save/media.js",
+      "sha256": "68b87368ecd60f2246270273fe47853845aa48e4262624adc414c846cd8e0841"
+    },
+    {
+      "path": "Scripts/xiaohongshu/src/video-save/runtime.js",
+      "sha256": "b7ff0821737c742a46900a52cddc3b52435a3d722d46e1b42e7b015d7d73e0bf"
+    },
+    {
+      "path": "Scripts/xiaohongshu/src/video-save/selection.js",
+      "sha256": "354ad45611f098573f8559212b88e530f4efade254ba7d446dbf66b8be73a936"
+    },
+    {
+      "path": "Scripts/xiaohongshu/src/xhs-base.js",
+      "sha256": "976cb677b8c786ec16d921087a411ffc4d6fa9e55bff129b53a0d5a783be85a6"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/cache.cjs",
+      "sha256": "cd4edcd05467fb79fa7958829cd6a4e73a4bc691b02fdf0a7b1e6a6c510a06a0"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/candidate-task.cjs",
+      "sha256": "cd604f65444c297ead79abb488c0ba8c10a4602ef1642a44d422ac3feeda2736"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/captured.cjs",
+      "sha256": "b6da9897198d6ca96775bd63c934523214c4956528a7e53115dafad298021da1"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/harness.cjs",
+      "sha256": "db69045acdd59d81acb30ef7afe5f760a778b735821b171e4220d7355a44e4cc"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/previous-pair.cjs",
+      "sha256": "dc6055ed96c7de85d9b7c2f47471b1e493db24ec4530f7a4e18750256024aefb"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/regression.cjs",
+      "sha256": "8b77be820acbb0b18d10525638ac480daeff0aa84defa48bdb2bea570061a7d6"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/run.cjs",
+      "sha256": "efcdb8f6a468d116564250c91064804bf0c606bed2b8e507524574130bb41ac2"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tests/video-save/selection.cjs",
+      "sha256": "e41b05d63856631c5ef9887d58f79c0ca0d7a0301ffc4a71a72a69d9f3a5835c"
+    },
+    {
+      "path": "Scripts/xiaohongshu/tools/build.py",
+      "sha256": "3981ef63fbd550803e20bd61695ed4118b4446799f9156a2dadc7d21114d617a"
+    },
+    {
+      "path": "Scripts/Xiaohongshu-Merged.conf",
+      "sha256": "d423b184c49c055c70862a7ec3d92de9b18931d62f83839a03ef3acb211f5f84"
+    },
+    {
+      "path": "Scripts/Xiaohongshu-Merged.md",
+      "sha256": "f280448a4617e937e82fcff53852e51fcc487d64fef78e7481d3b31e48a91514"
+    },
+    {
+      "path": "Scripts/Xiaohongshu-Rollback-v8.3.conf",
+      "sha256": "50b8e4fbacda7a3a291a1cc3c19cff51b84fcc69f61e28e500ef981d73362526"
+    },
+    {
+      "path": "Scripts/README.md",
+      "sha256": "dbada073413c883fdb5cdded21260e74fd787204295b9e266ff7be8aaecfc1f8"
+    }
+  ]
+}

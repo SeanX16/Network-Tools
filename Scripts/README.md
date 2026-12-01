@@ -1,6 +1,6 @@
 # Scripts
 
-目前只有哔哩哔哩 iOS 端 App 的处理脚本。个人修改主要针对 `我的` 页面。
+包含哔哩哔哩与小红书等处理脚本。哔哩哔哩的个人修改主要针对 `我的` 页面。
 
 `BilibiliAds_mixed-js.conf` 里只有 `我的` 页面和 `tab` 的处理替换为了我自己的js脚本
 
@@ -34,3 +34,11 @@
 源文件：
 [`BilibiliAds.conf`](https://raw.githubusercontent.com/ddgksf2013/Rewrite/master/AdBlock/BilibiliAds.conf)，
 [`bilibili_json.js`](https://raw.githubusercontent.com/ddgksf2013/Scripts/master/bilibili_json.js)
+
+
+## 小红书整合版
+
+- [当前版本、安装与回退](Xiaohongshu-Merged.md)：v9.0-test.1 手机测试版。
+- [模块源码与构建测试](xiaohongshu/README.md)。
+- [固定 v8.3 回退配置](Xiaohongshu-Rollback-v8.3.conf)：脚本固定到旧提交。
+

@@ -3,39 +3,7 @@
 // 基线 blob：8b3e6927bc6ad6a8efb52e685284c683e09578d0
 // 修复：https://github.com/SeanX16/Network-Tools/blob/main/Scripts/xhs-hd-save.js
 // 修复基线 blob：2d264b506e2aa6ef513c976df46ed5bb21e8d8a0
-// 正式整合版 v8.3：播放交给 APP 原生选流，保存支持小红书视频 CDN 域名族及最高 4K 原视频。
-
-// 仅保存兜底：从已验证兼容的流中选一份，不删除或修改 APP 播放候选。
-const compatibleStreamTypes = {
-  h265: { codec: "hevc", types: new Set([86, 533, 616, 618]), preference: 1 },
-  h264: { codec: "h264", types: new Set([258]), preference: 0 }
-};
-
-function chooseCompatibleSaveStream(streams) {
-  const candidates = [];
-  for (const [key, { codec, types, preference }] of Object.entries(compatibleStreamTypes)) {
-    const variants = streams[key];
-    if (!Array.isArray(variants)) continue;
-
-    for (const stream of variants) {
-      if (!stream || !types.has(stream.stream_type) || stream.video_codec !== codec ||
-          stream.format !== "mp4" || stream.audio_codec !== "aac" ||
-          typeof stream.master_url !== "string" || !/^https?:\/\//i.test(stream.master_url) ||
-          !Number.isFinite(stream.width) || !Number.isFinite(stream.height) ||
-          stream.width <= 0 || stream.height <= 0) continue;
-
-      candidates.push({ key, preference, stream });
-    }
-  }
-
-  candidates.sort((a, b) =>
-    b.stream.width * b.stream.height - a.stream.width * a.stream.height ||
-    b.preference - a.preference ||
-    (b.stream.avg_bitrate || 0) - (a.stream.avg_bitrate || 0)
-  );
-  return candidates[0];
-}
-
+// v9.0-test.1（2026-12-01）：收集候选、验证格式、比较证据；存在取舍时保留备选。
 
 /**
  * @author fmz200
@@ -45,7 +13,7 @@ function chooseCompatibleSaveStream(streams) {
 
 const $ = new Env('小红书');
 
-function rewriteResponse(inputBody, originalDownloadUrl) {
+function rewriteResponse(inputBody, selectedVideoUrl) {
 const url = $request.url;
 let rsp_body = inputBody;
 if (!rsp_body) {
@@ -257,43 +225,18 @@ if (url.includes("/v4/note/videofeed")) {
         }
       }
 
-      // 播放流、默认标记和顺序原样交给 APP；兼容白名单仅供保存失败兜底。
-      const media = item?.video_info_v2?.media;
-      const compatible = media?.video?.drm_type === 0 && media?.stream
-        ? chooseCompatibleSaveStream(media.stream) : undefined;
-      const candidates = media?.video?.drm_type === 0 ? collectSaveCandidates(media?.stream) : [];
-      const reference = compatible?.stream || [...candidates].sort((a, b) => b.width * b.height - a.width * a.height)[0];
-      const source = originalSaveSource(item, reference);
-      if (/^[a-f0-9]{24}$/i.test(item?.id || "")) {
-        videoData.push({ id: item.id, url: compatible?.stream.master_url || null,
-          save_cache_version: 8, save_candidates: candidates, original_save: source });
-      }
+      // 播放候选原样返回；保存层只收集身份与候选事实。
+      videoData.push(snapshotVideoNote(item));
     }
     // 写入本地持久化缓存
-    storeSaveEntries(videoData);
+    storeVideoNotes(videoData);
     console.log(`已缓存普通视频 ${videoData.length} 条`);
   }
 }
 
 // 视频保存请求
 if (url.includes("/v10/note/video/save")) {
-  let videoFeed;
-  try { videoFeed = JSON.parse($.getdata("redBookVideoFeed")); } catch (_) { videoFeed = null; }
-  if (!Array.isArray(videoFeed)) videoFeed = [];
-  if (obj.data?.note_id !== "" && videoFeed?.length > 0) {
-    for (let item of videoFeed) {
-      if (item.id === obj.data.note_id && freshSaveEntry(item) && item.url) {
-        obj.data.download_url = item.url;
-      }
-    }
-  }
-  console.log("[原视频保存 v8.3] 收到 v10 保存响应");
-  if (originalDownloadUrl && obj.data) {
-    obj.data.download_url = originalDownloadUrl;
-    console.log("[原视频保存 v8.3] 已替换保存地址；播放流未改动");
-  } else {
-    console.log("[原视频保存 v8.3] 使用兼容流或服务器保存地址");
-  }
+  if (selectedVideoUrl && obj.data) obj.data.download_url = selectedVideoUrl;
   // 解除下载限制
   if (obj.data?.disable) {
     delete obj.data.disable;
@@ -629,176 +572,288 @@ function extractLivePhotos(pictures, livePhotos, commentId, prefix = "") {
 
 function Env(t, e) { class s { constructor(t) { this.env = t } send(t, e = "GET") { t = "string" == typeof t ? { url: t } : t; let s = this.get; return "POST" === e && (s = this.post), new Promise((e, i) => { s.call(this, t, (t, s, r) => { t ? i(t) : e(s) }) }) } get(t) { return this.send.call(this.env, t) } post(t) { return this.send.call(this.env, t, "POST") } } return new class { constructor(t, e) { this.name = t, this.http = new s(this), this.data = null, this.dataFile = "box.dat", this.logs = [], this.isMute = !1, this.isNeedRewrite = !1, this.logSeparator = "\n", this.encoding = "utf-8", this.startTime = (new Date).getTime(), Object.assign(this, e), this.log("", `\ud83d\udd14${this.name}, \u5f00\u59cb!`) } isNode() { return "undefined" != typeof module && !!module.exports } isQuanX() { return "undefined" != typeof $task } isSurge() { return "undefined" != typeof $httpClient && "undefined" == typeof $loon } isLoon() { return "undefined" != typeof $loon } isShadowrocket() { return "undefined" != typeof $rocket } isStash() { return "undefined" != typeof $environment && $environment["stash-version"] } toObj(t, e = null) { try { return JSON.parse(t) } catch { return e } } toStr(t, e = null) { try { return JSON.stringify(t) } catch { return e } } getjson(t, e) { let s = e; const i = this.getdata(t); if (i) try { s = JSON.parse(this.getdata(t)) } catch { } return s } setjson(t, e) { try { return this.setdata(JSON.stringify(t), e) } catch { return !1 } } getScript(t) { return new Promise(e => { this.get({ url: t }, (t, s, i) => e(i)) }) } runScript(t, e) { return new Promise(s => { let i = this.getdata("@chavy_boxjs_userCfgs.httpapi"); i = i ? i.replace(/\n/g, "").trim() : i; let r = this.getdata("@chavy_boxjs_userCfgs.httpapi_timeout"); r = r ? 1 * r : 20, r = e && e.timeout ? e.timeout : r; const [o, a] = i.split("@"), n = { url: `http://${a}/v1/scripting/evaluate`, body: { script_text: t, mock_type: "cron", timeout: r }, headers: { "X-Key": o, Accept: "*/*" } }; this.post(n, (t, e, i) => s(i)) }).catch(t => this.logErr(t)) } loaddata() { if (!this.isNode()) return {}; { this.fs = this.fs ? this.fs : require("fs"), this.path = this.path ? this.path : require("path"); const t = this.path.resolve(this.dataFile), e = this.path.resolve(process.cwd(), this.dataFile), s = this.fs.existsSync(t), i = !s && this.fs.existsSync(e); if (!s && !i) return {}; { const i = s ? t : e; try { return JSON.parse(this.fs.readFileSync(i)) } catch (t) { return {} } } } } writedata() { if (this.isNode()) { this.fs = this.fs ? this.fs : require("fs"), this.path = this.path ? this.path : require("path"); const t = this.path.resolve(this.dataFile), e = this.path.resolve(process.cwd(), this.dataFile), s = this.fs.existsSync(t), i = !s && this.fs.existsSync(e), r = JSON.stringify(this.data); s ? this.fs.writeFileSync(t, r) : i ? this.fs.writeFileSync(e, r) : this.fs.writeFileSync(t, r) } } lodash_get(t, e, s) { const i = e.replace(/\[(\d+)\]/g, ".$1").split("."); let r = t; for (const t of i) if (r = Object(r)[t], void 0 === r) return s; return r } lodash_set(t, e, s) { return Object(t) !== t ? t : (Array.isArray(e) || (e = e.toString().match(/[^.[\]]+/g) || []), e.slice(0, -1).reduce((t, s, i) => Object(t[s]) === t[s] ? t[s] : t[s] = Math.abs(e[i + 1]) >> 0 == +e[i + 1] ? [] : {}, t)[e[e.length - 1]] = s, t) } getdata(t) { let e = this.getval(t); if (/^@/.test(t)) { const [, s, i] = /^@(.*?)\.(.*?)$/.exec(t), r = s ? this.getval(s) : ""; if (r) try { const t = JSON.parse(r); e = t ? this.lodash_get(t, i, "") : e } catch (t) { e = "" } } return e } setdata(t, e) { let s = !1; if (/^@/.test(e)) { const [, i, r] = /^@(.*?)\.(.*?)$/.exec(e), o = this.getval(i), a = i ? "null" === o ? null : o || "{}" : "{}"; try { const e = JSON.parse(a); this.lodash_set(e, r, t), s = this.setval(JSON.stringify(e), i) } catch (e) { const o = {}; this.lodash_set(o, r, t), s = this.setval(JSON.stringify(o), i) } } else s = this.setval(t, e); return s } getval(t) { return this.isSurge() || this.isLoon() ? $persistentStore.read(t) : this.isQuanX() ? $prefs.valueForKey(t) : this.isNode() ? (this.data = this.loaddata(), this.data[t]) : this.data && this.data[t] || null } setval(t, e) { return this.isSurge() || this.isLoon() ? $persistentStore.write(t, e) : this.isQuanX() ? $prefs.setValueForKey(t, e) : this.isNode() ? (this.data = this.loaddata(), this.data[e] = t, this.writedata(), !0) : this.data && this.data[e] || null } initGotEnv(t) { this.got = this.got ? this.got : require("got"), this.cktough = this.cktough ? this.cktough : require("tough-cookie"), this.ckjar = this.ckjar ? this.ckjar : new this.cktough.CookieJar, t && (t.headers = t.headers ? t.headers : {}, void 0 === t.headers.Cookie && void 0 === t.cookieJar && (t.cookieJar = this.ckjar)) } get(t, e = (() => { })) { if (t.headers && (delete t.headers["Content-Type"], delete t.headers["Content-Length"]), this.isSurge() || this.isLoon()) this.isSurge() && this.isNeedRewrite && (t.headers = t.headers || {}, Object.assign(t.headers, { "X-Surge-Skip-Scripting": !1 })), $httpClient.get(t, (t, s, i) => { !t && s && (s.body = i, s.statusCode = s.status ? s.status : s.statusCode, s.status = s.statusCode), e(t, s, i) }); else if (this.isQuanX()) this.isNeedRewrite && (t.opts = t.opts || {}, Object.assign(t.opts, { hints: !1 })), $task.fetch(t).then(t => { const { statusCode: s, statusCode: i, headers: r, body: o } = t; e(null, { status: s, statusCode: i, headers: r, body: o }, o) }, t => e(t && t.error || "UndefinedError")); else if (this.isNode()) { let s = require("iconv-lite"); this.initGotEnv(t), this.got(t).on("redirect", (t, e) => { try { if (t.headers["set-cookie"]) { const s = t.headers["set-cookie"].map(this.cktough.Cookie.parse).toString(); s && this.ckjar.setCookieSync(s, null), e.cookieJar = this.ckjar } } catch (t) { this.logErr(t) } }).then(t => { const { statusCode: i, statusCode: r, headers: o, rawBody: a } = t, n = s.decode(a, this.encoding); e(null, { status: i, statusCode: r, headers: o, rawBody: a, body: n }, n) }, t => { const { message: i, response: r } = t; e(i, r, r && s.decode(r.rawBody, this.encoding)) }) } } post(t, e = (() => { })) { const s = t.method ? t.method.toLocaleLowerCase() : "post"; if (t.body && t.headers && !t.headers["Content-Type"] && (t.headers["Content-Type"] = "application/x-www-form-urlencoded"), t.headers && delete t.headers["Content-Length"], this.isSurge() || this.isLoon()) this.isSurge() && this.isNeedRewrite && (t.headers = t.headers || {}, Object.assign(t.headers, { "X-Surge-Skip-Scripting": !1 })), $httpClient[s](t, (t, s, i) => { !t && s && (s.body = i, s.statusCode = s.status ? s.status : s.statusCode, s.status = s.statusCode), e(t, s, i) }); else if (this.isQuanX()) t.method = s, this.isNeedRewrite && (t.opts = t.opts || {}, Object.assign(t.opts, { hints: !1 })), $task.fetch(t).then(t => { const { statusCode: s, statusCode: i, headers: r, body: o } = t; e(null, { status: s, statusCode: i, headers: r, body: o }, o) }, t => e(t && t.error || "UndefinedError")); else if (this.isNode()) { let i = require("iconv-lite"); this.initGotEnv(t); const { url: r, ...o } = t; this.got[s](r, o).then(t => { const { statusCode: s, statusCode: r, headers: o, rawBody: a } = t, n = i.decode(a, this.encoding); e(null, { status: s, statusCode: r, headers: o, rawBody: a, body: n }, n) }, t => { const { message: s, response: r } = t; e(s, r, r && i.decode(r.rawBody, this.encoding)) }) } } time(t, e = null) { const s = e ? new Date(e) : new Date; let i = { "M+": s.getMonth() + 1, "d+": s.getDate(), "H+": s.getHours(), "m+": s.getMinutes(), "s+": s.getSeconds(), "q+": Math.floor((s.getMonth() + 3) / 3), S: s.getMilliseconds() }; /(y+)/.test(t) && (t = t.replace(RegExp.$1, (s.getFullYear() + "").substr(4 - RegExp.$1.length))); for (let e in i) new RegExp("(" + e + ")").test(t) && (t = t.replace(RegExp.$1, 1 == RegExp.$1.length ? i[e] : ("00" + i[e]).substr(("" + i[e]).length))); return t } msg(e = t, s = "", i = "", r) { const o = t => { if (!t) return t; if ("string" == typeof t) return this.isLoon() ? t : this.isQuanX() ? { "open-url": t } : this.isSurge() ? { url: t } : void 0; if ("object" == typeof t) { if (this.isLoon()) { let e = t.openUrl || t.url || t["open-url"], s = t.mediaUrl || t["media-url"]; return { openUrl: e, mediaUrl: s } } if (this.isQuanX()) { let e = t["open-url"] || t.url || t.openUrl, s = t["media-url"] || t.mediaUrl, i = t["update-pasteboard"] || t.updatePasteboard; return { "open-url": e, "media-url": s, "update-pasteboard": i } } if (this.isSurge()) { let e = t.url || t.openUrl || t["open-url"]; return { url: e } } } }; if (this.isMute || (this.isSurge() || this.isLoon() ? $notification.post(e, s, i, o(r)) : this.isQuanX() && $notify(e, s, i, o(r))), !this.isMuteLog) { let t = ["", "==============\ud83d\udce3\u7cfb\u7edf\u901a\u77e5\ud83d\udce3=============="]; t.push(e), s && t.push(s), i && t.push(i), console.log(t.join("\n")), this.logs = this.logs.concat(t) } } log(...t) { t.length > 0 && (this.logs = [...this.logs, ...t]), console.log(t.join(this.logSeparator)) } logErr(t, e) { const s = !this.isSurge() && !this.isQuanX() && !this.isLoon(); s ? this.log("", `\u2757\ufe0f${this.name}, \u9519\u8bef!`, t.stack) : this.log("", `\u2757\ufe0f${this.name}, \u9519\u8bef!`, t) } wait(t) { return new Promise(e => setTimeout(e, t)) } done(t = {}) { const e = (new Date).getTime(), s = (e - this.startTime) / 1e3; this.log("", `\ud83d\udd14${this.name}, \u7ed3\u675f! \ud83d\udd5b ${s} \u79d2`), this.log(), this.isSurge() || this.isQuanX() || this.isLoon() ? $done(t) : this.isNode() && process.exit(1) } }(t, e) }
 
-// 播放候选只读；保存缓存不携带所有候选的签名 URL，只记录媒体身份和比较参数。
-function collectSaveCandidates(streams) {
-  const paths = new Map();
-  let count = 0;
-  for (const variants of Object.values(streams || {})) {
-    if (!Array.isArray(variants)) continue;
-    for (const stream of variants) {
-      if (++count > 64) return [];
-      if (!stream || ![stream.width, stream.height, stream.size].every(n => Number.isSafeInteger(n) && n > 0) ||
-          !Number.isFinite(stream.duration) || stream.duration <= 0) continue;
-      const urls = [stream.master_url, ...(Array.isArray(stream.backup_urls) ? stream.backup_urls.slice(0, 8) : [])];
+// 候选和缓存只描述资源，不在这里判断画质或挑编码编号。
+const VIDEO_SAVE = { schema: 9, cacheKey: "redBookVideoFeed", ttl: 3600000,
+  decisionTtl: 300000, maxNotes: 20, maxStreams: 64, maxUrls: 8,
+  deadline: 6500, maxRequests: 24, maxBytes: 3145728 };
+
+function videoJson(text, fallback) { try { return JSON.parse(text); } catch (_) { return fallback; } }
+function videoHeaders(headers) {
+  return Object.fromEntries(Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+}
+function videoUrl(value) {
+  return typeof value === "string" && /^https?:\/\/(?:sns-video-[a-z0-9-]+\.xhscdn\.com|sns-v[0-9]+\.(?:xhscdn|rednotecdn)\.com)\/[A-Za-z0-9_./-]+(?:\?[^#]*)?$/i.test(value);
+}
+function videoPath(url) { return videoUrl(url) ? url.replace(/^https?:\/\/[^/]+/i, "").split("?")[0] : null; }
+function directVideoPath(url) {
+  const path = videoPath(url);
+  return path && /^\/stream\/\d+\/\d+\/\d+\/[A-Za-z0-9_-]+\.mp4$/.test(path) ? path : null;
+}
+function videoKey(key) { return typeof key === "string" && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]{16,}$/.test(key); }
+function videoPage(url, id) {
+  const m = typeof url === "string" && url.match(/^https:\/\/www\.(?:xiaohongshu|rednote)\.com\/(?:discovery\/item|explore)\/([a-f0-9]{24})(?:\?[^#]*)?$/i);
+  return !!m && m[1] === id;
+}
+function snapshotVideoNote(note) {
+  if (!/^[a-f0-9]{24}$/i.test(note?.id || "")) return null;
+  const media = note.video_info_v2?.media;
+  if (media?.video?.drm_type !== 0) return { id: note.id, revoked: true };
+  const byPath = new Map(); let count = 0, truncated = false;
+  for (const streams of Object.values(media.stream || {})) {
+    if (!Array.isArray(streams)) continue;
+    for (const stream of streams) {
+      if (++count > VIDEO_SAVE.maxStreams) { truncated = true; break; }
+      if (!stream || !Number.isSafeInteger(stream.size) || stream.size <= 0) continue;
+      const urls = [...new Set([stream.master_url, ...(Array.isArray(stream.backup_urls) ? stream.backup_urls : [])].filter(videoUrl))].slice(0, VIDEO_SAVE.maxUrls);
+      if (!urls.length) continue;
+      const candidate = { id: videoPath(urls[0]), kind: "stream", urls, size: stream.size,
+        declared: { width: stream.width, height: stream.height, duration: stream.duration,
+          codec: stream.video_codec, bitrate: stream.video_bitrate, fps: stream.fps },
+        // 编号只作为日志标签；没有编号白名单。
+        label: String(stream.stream_type ?? "unknown") };
       for (const url of urls) {
-        const path = directVideoPath(url);
-        if (!path || path.length > 512) continue;
-        const candidate = { path, size: stream.size, width: stream.width, height: stream.height, duration: stream.duration };
-        if (!paths.has(path)) paths.set(path, candidate);
-        else if (JSON.stringify(paths.get(path)) !== JSON.stringify(candidate)) paths.set(path, null);
-        if (paths.size > 128) return [];
+        const path = videoPath(url), old = byPath.get(path);
+        if (!byPath.has(path)) byPath.set(path, candidate);
+        else if (!old || old.size !== candidate.size || JSON.stringify(old.declared) !== JSON.stringify(candidate.declared)) byPath.set(path, null);
       }
     }
   }
-  // 相同路径的元数据冲突时不猜测该路径代表哪份文件。
-  return [...paths.values()].filter(Boolean);
+  const unique = [...new Set([...byPath.values()].filter(Boolean))];
+  for (const c of unique) {
+    c.urls = c.urls.filter(u => byPath.get(videoPath(u)) === c);
+    if (c.urls.length) c.id = videoPath(c.urls[0]);
+  }
+  const consumer = note.video_info_v2?.consumer || {};
+  const key = consumer.origin_video_key || consumer.originVideoKey;
+  const candidates = unique.filter(c => c.urls.length);
+  const revision = JSON.stringify([media.video.md5 || null, Number(media.video.duration) * 1000,
+    candidates.map(c => [c.id, c.size, c.declared]).sort((a, b) => a[0].localeCompare(b[0]))]);
+  return { schema: VIDEO_SAVE.schema, id: note.id, contentIdentity: media.video.md5 || null, capturedAt: Date.now(), revision, candidates, truncated,
+    source: { key: videoKey(key) ? key : null, page: videoPage(note.share_info?.link, note.id) ? note.share_info.link : null },
+    duration: Number(media.video.duration) * 1000 };
 }
-
-function originalSaveSource(note, stream) {
-  const video = note?.video_info_v2?.media?.video;
-  if (video?.drm_type !== 0 || !/^[a-f0-9]{24}$/i.test(note.id || "") ||
-      !stream || ![stream.width, stream.height, stream.duration].every(n => Number.isFinite(n) && n > 0)) return null;
-  const consumer = note.video_info_v2.consumer;
-  const key = consumer?.origin_video_key || consumer?.originVideoKey;
-  const link = note.share_info?.link;
-  const validKey = typeof key === "string" && /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]{16,}$/.test(key);
-  const match = typeof link === "string" && link.match(/^https:\/\/www\.(?:xiaohongshu|rednote)\.com\/(?:discovery\/item|explore)\/([a-f0-9]{24})(?:\?[^#]*)?$/i);
-  return { origin_key: validKey ? key : null, share_url: match?.[1] === note.id ? link : null,
-    width: stream.width, height: stream.height, duration: stream.duration,
-    playback_size: stream.size, captured_at: Date.now() };
+function videoNoteFresh(note) {
+  return note?.schema === VIDEO_SAVE.schema && /^[a-f0-9]{24}$/i.test(note.id || "") &&
+    Number.isFinite(note.capturedAt) && Date.now() >= note.capturedAt && Date.now() - note.capturedAt <= VIDEO_SAVE.ttl &&
+    Array.isArray(note.candidates) && note.candidates.length <= VIDEO_SAVE.maxStreams;
 }
-
-function freshSaveEntry(entry) {
-  const captured = entry?.original_save?.captured_at;
-  return /^[a-f0-9]{24}$/i.test(entry?.id || "") && Number.isFinite(captured) &&
-    captured > 0 && Date.now() >= captured && Date.now() - captured <= 3600000;
+function readVideoNotes() {
+  const notes = videoJson($.getdata(VIDEO_SAVE.cacheKey), []);
+  return Array.isArray(notes) ? notes.slice(0, 100).filter(videoNoteFresh) : [];
 }
-
-function saveCandidates(entry) {
-  if (entry?.save_cache_version === 8) return Array.isArray(entry.save_candidates) ? entry.save_candidates : [];
-  if (entry?.save_cache_version !== undefined) return [];
-  // 更新脚本但尚未重开笔记时，旧缓存仍只允许原来的单路径匹配。
-  const source = entry?.original_save;
-  return source ? [{ path: directVideoPath(entry.url), size: source.playback_size,
-    width: source.width, height: source.height, duration: source.duration }] : [];
-}
-
-function findSaveMatch(cache, path, size) {
-  if (!path || !Array.isArray(cache) || cache.length > 100) return null;
-  const matches = [];
-  for (const entry of cache) {
-    if (!freshSaveEntry(entry)) continue;
-    const candidates = saveCandidates(entry);
-    if (candidates.length > 128) continue;
-    for (const candidate of candidates) {
-      if (candidate?.path !== path) continue;
-      // 先判定路径唯一，不能用大小消除跨笔记身份冲突。
-      matches.push({ entry, candidate });
+function storeVideoNotes(incoming) {
+  const notes = new Map(readVideoNotes().map(n => [n.id, n]));
+  for (const note of incoming.filter(Boolean)) {
+    const previous = notes.get(note.id); notes.delete(note.id);
+    if (note.revoked || !videoNoteFresh(note)) continue;
+    // 同一内容的重新预取可能换一组 CDN 流，旧下载仍在进行；保留其身份，避免把它误当未知请求。
+    if (previous?.contentIdentity && previous.contentIdentity === note.contentIdentity) {
+      const merged = new Map(note.candidates.map(c => [c.id, c]));
+      for (const c of previous.candidates) if (!merged.has(c.id)) merged.set(c.id, c);
+      if (merged.size > VIDEO_SAVE.maxStreams) note.truncated = true;
+      note.candidates = [...merged.values()].slice(0, VIDEO_SAVE.maxStreams);
+      note.revision = JSON.stringify([note.contentIdentity, note.duration,
+        note.candidates.map(c => [c.id, c.size, c.declared]).sort((a, b) => a[0].localeCompare(b[0]))]);
     }
+    if (previous?.revision === note.revision && previous.decision) note.decision = previous.decision;
+    notes.set(note.id, note);
   }
-  if (matches.length !== 1) return null;
-  const match = matches[0], c = match.candidate;
-  if (![c.width, c.height, c.size].every(n => Number.isSafeInteger(n) && n > 0) ||
-      !Number.isFinite(c.duration) || c.duration <= 0 || (size !== undefined && size !== c.size)) return null;
-  return match;
+  $.setdata(JSON.stringify([...notes.values()].sort((a, b) => b.capturedAt - a.capturedAt).slice(0, VIDEO_SAVE.maxNotes)), VIDEO_SAVE.cacheKey);
 }
-
-function storeSaveEntries(entries) {
-  let previous;
-  try { previous = JSON.parse($.getdata("redBookVideoFeed") || "null"); } catch (_) { previous = null; }
-  const byId = new Map();
-  // 保留最近笔记，避免 APP 预取下一条响应后丢失当前笔记的保存身份。
-  for (const entry of Array.isArray(previous) ? previous.slice(0, 20) : []) {
-    if (entry?.save_cache_version === 8 && freshSaveEntry(entry)) byId.set(entry.id, entry);
+function matchVideoSave(path, size) {
+  if (!path) return null;
+  const hits = [];
+  for (const note of readVideoNotes()) for (const candidate of note.candidates) {
+    if (candidate.urls.some(url => directVideoPath(url) === path)) hits.push({ note, candidate });
   }
-  for (const entry of entries) {
-    byId.delete(entry.id);
-    if (freshSaveEntry(entry)) byId.set(entry.id, entry);
-  }
-  const recent = [...byId.values()].reverse().sort((a, b) => b.original_save.captured_at - a.original_save.captured_at).slice(0, 20);
-  $.setdata(JSON.stringify(recent), "redBookVideoFeed");
+  if (hits.length !== 1 || (size !== undefined && hits[0].candidate.size !== size)) return null;
+  return hits[0];
 }
-
-// 保存接口或匹配到的独立保存下载调用此函数；不改写信息流中的播放数据。
-async function resolveOriginalSave(body, matchedCandidate) {
-  const response = JSON.parse(body);
-  const noteId = response.data?.note_id;
-  const cache = JSON.parse($.getdata("redBookVideoFeed") || "null");
-  const entries = Array.isArray(cache) ? cache.filter(item => item?.id === noteId) : [];
-  const entry = entries.length === 1 ? entries[0] : null;
-  const responseMatch = findSaveMatch(cache, directVideoPath(response.data?.download_url));
-  const candidate = matchedCandidate || (responseMatch?.entry.id === noteId ? responseMatch.candidate : null);
-  const source = entry?.original_save && { ...entry.original_save,
-    ...(candidate ? { width: candidate.width, height: candidate.height, duration: candidate.duration } : {}) };
-  if (!/^[a-f0-9]{24}$/i.test(noteId || "") || !source ||
-      ![source.width, source.height, source.duration, source.captured_at].every(n => Number.isFinite(n) && n > 0) ||
-      Date.now() < source.captured_at || Date.now() - source.captured_at > 3600000) return null;
-  const deadline = Date.now() + 6500;
-  let active = true;
-  let timer;
-  const fetchBeforeDeadline = async request => {
-    if (!active || Date.now() >= deadline) throw new Error("mp4:probe-timeout");
+// 比较层不接触 HTTP、缓存和 App 当前选择；没有“原文件至少比 App 大”的条件。
+// 元数据只能支持有限比较。存在分辨率/压缩/帧率取舍时保留多个候选，不宣称视觉胜负。
+function saveCapability(info) {
+  const reasons = [];
+  if ((info.audioCodecs || []).some(c => c !== "aac")) reasons.push("audio-requires-conversion-or-device-validation");
+  return { allowed: reasons.length === 0, reasons };
+}
+function qualityComparable(a, b) {
+  return a.codec === b.codec && a.bitDepth === b.bitDepth && a.dynamicRange === b.dynamicRange &&
+    [a.videoBitrate, b.videoBitrate, a.frameRate, b.frameRate].every(x => Number.isFinite(x) && x > 0) &&
+    Math.abs(a.width / a.height - b.width / b.height) < 0.01;
+}
+function metadataDominates(a, b) {
+  if (!qualityComparable(a, b)) return false;
+  // 不换算 H.264/HEVC 的码率，不把 HDR 当作 SDR 的优先级，也不跨不同帧率比较。
+  if (Math.abs(a.frameRate - b.frameRate) > 0.01) return false;
+  const areaA = a.width * a.height, areaB = b.width * b.height;
+  return areaA >= areaB && a.videoBitrate >= b.videoBitrate &&
+    (areaA > areaB || a.videoBitrate > b.videoBitrate);
+}
+function decideVideoCandidates(results) {
+  const valid = results.filter(r => r.status === "verified");
+  const frontier = valid.filter(b => !valid.some(a => a !== b && metadataDominates(a.info, b.info)));
+  // 这里只决定一次 HTTP 响应先交付哪份，不把顺序当作“已经证明最清晰”。
+  // 原文件也可能被其他候选支配；只有仍处于互有优劣集合中才采用保真来源作默认交付。
+  const ordered = [...frontier].sort((a, b) => (b.kind === "source") - (a.kind === "source") ||
+    b.info.width * b.info.height - a.info.width * a.info.height || a.id.localeCompare(b.id));
+  const unresolved = results.some(r => ["unverified", "budget"].includes(r.status));
+  return { primary: ordered[0] || null, alternatives: ordered.slice(1),
+    verified: valid, results,
+    status: !valid.length ? "no-verified-candidate" : unresolved ? "incomplete" : frontier.length > 1 ? "tradeoff" : "metadata-leading",
+    reason: !valid.length ? "保留服务器下载；没有已验证候选" : frontier.length > 1 ?
+      "候选互有优劣，先交付一份并保留其他版本；未判定视觉胜负" :
+      "按已验证元数据优先交付；不等于完成画面清晰度评测" };
+}
+function publicVideoResult(result) {
+  return { id: result.id, label: result.label, kind: result.kind, status: result.status,
+    reason: result.reason || null, info: result.info || null };
+}
+// 请求编排：有限网络预算、同笔记取源、实际文件探测和一次交付。
+function videoSession() {
+  const session = { active: true, requests: 0, bytes: 0, until: Date.now() + VIDEO_SAVE.deadline };
+  session.fetch = async request => {
+    if (!session.active || Date.now() >= session.until) throw Error("save:deadline");
+    if (session.requests >= VIDEO_SAVE.maxRequests) throw Error("save:request-budget");
+    if (session.bytes >= VIDEO_SAVE.maxBytes) throw Error("save:byte-budget");
+    session.requests++;
     const response = await $task.fetch({ ...request, opts: { redirection: false, "auto-cookie": false } });
-    if (!active || Date.now() >= deadline) throw new Error("mp4:probe-timeout");
+    if (!session.active || Date.now() >= session.until) throw Error("save:deadline");
+    session.bytes += response.bodyBytes?.byteLength || (typeof response.body === "string" ? response.body.length : 0);
+    if (session.bytes > VIDEO_SAVE.maxBytes) throw Error("save:byte-budget");
     return response;
   };
-  const resolve = async () => {
-    let key = source.origin_key;
-    if (!key) {
-      // 只使用这条笔记的官方分享链接；不携带 App 的 Cookie 或认证头。
-      const link = source.share_url;
-      const officialPage = /^https:\/\/www\.(?:xiaohongshu|rednote)\.com\/(?:discovery\/item|explore)\/([a-f0-9]{24})(?:\?[^#]*)?$/i;
-      const match = typeof link === "string" && link.match(officialPage);
-      if (!match || match[1] !== noteId) return null;
-      let page, pageUrl = link;
-      for (let redirects = 0; redirects <= 2; redirects++) {
-        page = await fetchBeforeDeadline({ url: pageUrl, headers: {
-          "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
-        }});
-        if (![301, 302, 303, 307, 308].includes(page.statusCode)) break;
-        const location = Object.entries(page.headers || {}).find(([k]) => k.toLowerCase() === "location")?.[1];
-        const target = typeof location === "string" && location.match(officialPage);
-        if (!target || target[1] !== noteId) return null;
-        pageUrl = location;
-      }
-      if (page.statusCode !== 200 || typeof page.body !== "string" || page.body.length > 2000000) return null;
-      const stateText = page.body.match(/window\.__INITIAL_STATE__\s*=\s*([\s\S]*?)<\/script>/);
-      if (!stateText) return null;
-      // JSON 解析，不执行网页脚本。出现无法识别的状态时回退。
-      const state = JSON.parse(stateText[1].trim().replace(/;$/, "").replace(/([:,])undefined(?=[,}\]])/g, "$1null"));
-      const detail = state.noteData?.data?.noteData || state.note?.noteDetailMap?.[noteId]?.note;
-      if ((detail?.noteId || detail?.id) !== noteId) return null;
-      key = detail.video?.consumer?.originVideoKey;
+  return session;
+}
+async function discoverVideoSource(note, session) {
+  let key = note.source.key;
+  if (!key) {
+    let url = note.source.page, response;
+    if (!videoPage(url, note.id)) throw Error("source:no-page");
+    for (let hop = 0; hop <= 2; hop++) {
+      response = await session.fetch({ url, headers: {
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+      } });
+      if (![301, 302, 303, 307, 308].includes(response.statusCode)) break;
+      url = videoHeaders(response.headers).location;
+      if (!videoPage(url, note.id)) throw Error("source:non-note-redirect");
     }
-    if (typeof key !== "string" || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]{16,}$/.test(key)) return null;
-    const originalUrl = "https://sns-video-bd.xhscdn.com/" + key;
-    const info = await probeOriginalMp4(originalUrl, fetchBeforeDeadline);
-    if (!info || info.width * info.height < source.width * source.height ||
-        Math.min(info.width, info.height) > 2160 || Math.max(info.width, info.height) > 4096 ||
-        Math.abs(info.duration - source.duration) > 1500) return null;
-    return { info, originalUrl };
-  };
-  try {
-    const found = await Promise.race([
-      resolve(),
-      new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error("mp4:probe-timeout")), 6500); })
-    ]);
-    active = false;
-    if (typeof clearTimeout === "function") clearTimeout(timer);
-    if (!found) {
-      console.log("[原视频保存 v8.3] 未找到符合条件的原视频，使用原保存逻辑");
-      return null;
-    }
-    const { info, originalUrl } = found;
-    console.log(`[原视频保存 v8.3] 找到 ${info.width}×${info.height} ${info.codec}，${info.bitDepth}-bit ${info.dynamicRange}，${info.size} 字节`);
-    return originalUrl;
-  } catch (error) {
-    active = false;
-    if (typeof clearTimeout === "function") clearTimeout(timer);
-    const reason = /^mp4:[a-z0-9-]+$/.test(error?.message || "") ? error.message.slice(4) : "network-or-page";
-    console.log(`[原视频保存 v8.3] 原视频检查回退：${reason}；使用原保存逻辑`);
-    return null;
+    if (response.statusCode !== 200 || typeof response.body !== "string" || response.body.length > 2000000) throw Error("source:page-response");
+    const match = response.body.match(/window\.__INITIAL_STATE__\s*=\s*([\s\S]*?)<\/script>/);
+    if (!match) throw Error("source:no-state");
+    const state = videoJson(match[1].trim().replace(/;$/, "").replace(/([:,])undefined(?=[,}\]])/g, "$1null"), null);
+    const detail = state?.noteData?.data?.noteData || state?.note?.noteDetailMap?.[note.id]?.note;
+    if ((detail?.noteId || detail?.id) !== note.id) throw Error("source:identity");
+    key = detail.video?.consumer?.originVideoKey;
   }
+  if (!videoKey(key)) throw Error("source:no-key");
+  return { id: "source:" + key, kind: "source", label: "平台原文件入口", urls: ["https://sns-video-bd.xhscdn.com/" + key] };
+}
+function videoFailure(error) {
+  const code = /^(?:mp4|save|source):[a-z0-9-]+$/.test(error?.message || "") ? error.message : "network-or-page";
+  const format = /mp4:(video-sample-type|audio-sample-type|hevc-profile-or-depth|h264-profile|dolby-|hdr-|audio-channels|video-transform|fragmented|encrypted)/.test(code);
+  return { status: code.startsWith("save:") || /limit/.test(code) ? "budget" : format ? "unsupported" : "unverified", reason: code };
+}
+async function inspectVideoCandidate(candidate, note, session) {
+  if (candidate.kind === "stream" && !candidate.urls.some(u => /\.mp4(?:\?|$)/i.test(u))) {
+    return { ...candidate, status: "unsupported", reason: "requires-demux-or-assembly" };
+  }
+  let failure;
+  for (const url of candidate.urls) {
+    try {
+      const info = await probeOriginalMp4(url, session.fetch);
+      if (candidate.size && candidate.size !== info.size) throw Error("source:size-changed");
+      const duration = Number.isFinite(candidate.declared?.duration) ? candidate.declared.duration : note.duration;
+      if (Number.isFinite(duration) && duration > 0 && Math.abs(info.duration - duration) > 1500) throw Error("source:duration-mismatch");
+      const capability = saveCapability(info);
+      return { ...candidate, url, info, status: capability.allowed ? "verified" : "unsupported", reason: capability.reasons.join(",") || null };
+    } catch (error) {
+      failure = videoFailure(error);
+      if (failure.status !== "unverified") break;
+    }
+  }
+  return { ...candidate, ...(failure || { status: "unverified", reason: "no-url" }) };
+}
+function cachedVideoDecision(note) {
+  const d = note.decision;
+  return d?.schema === 9 && d.revision === note.revision && Number.isFinite(d.at) &&
+    Date.now() >= d.at && Date.now() - d.at < VIDEO_SAVE.decisionTtl &&
+    d.primary?.status === "verified" && videoUrl(d.primary.url) ? d : null;
+}
+function persistVideoDecision(note, decision) {
+  const notes = readVideoNotes(), current = notes.find(n => n.id === note.id && n.revision === note.revision);
+  if (!current) return;
+  const delivery = c => c ? { ...publicVideoResult(c), url: c.url, size: c.info?.size } : null;
+  current.decision = { ...decision, primary: delivery(decision.primary), alternatives: decision.alternatives.map(delivery),
+    verified: decision.verified.map(delivery), results: decision.results.map(publicVideoResult) };
+  $.setdata(JSON.stringify(notes), VIDEO_SAVE.cacheKey);
+}
+function notifyVideoAlternatives(decision) {
+  if (typeof $notify !== "function" || !decision.alternatives.length) return;
+  const alternative = decision.alternatives[0];
+  $notify("小红书：另有可保存候选", `${decision.alternatives.length} 份备选，未自动写入相册`,
+    "当前候选互有优劣。点击打开一份备选，其他已验证版本可用候选查看任务读取。", { "open-url": alternative.url });
+}
+async function resolveVideoDecision(note) {
+  const cached = cachedVideoDecision(note);
+  if (cached) return cached;
+  const session = videoSession(), results = [], started = Date.now(); let timer;
+  const work = async () => {
+    const source = discoverVideoSource(note, session).then(c => inspectVideoCandidate(c, note, session), e => ({ id: "source", kind: "source", label: "平台原文件入口", ...videoFailure(e) }));
+    // 预估尺寸/码率只用于有限预算内的探测顺序，不用于排除或最终质量结论。
+    const queue = [...note.candidates].sort((a, b) =>
+      (b.declared.width * b.declared.height || 0) - (a.declared.width * a.declared.height || 0) ||
+      (b.declared.bitrate || 0) - (a.declared.bitrate || 0));
+    const worker = async () => {
+      while (queue.length && session.active) {
+        const result = await inspectVideoCandidate(queue.shift(), note, session);
+        if (session.active) results.push(result);
+      }
+    };
+    // 两个并发链路：一条取源，一条逐个检查播放候选，避免并行耗尽请求预算。
+    await Promise.all([source.then(r => { if (session.active) results.push(r); }), worker()]);
+  };
+  await Promise.race([work(), new Promise(resolve => { timer = setTimeout(resolve, VIDEO_SAVE.deadline); })]);
+  session.active = false; if (typeof clearTimeout === "function") clearTimeout(timer);
+  const seen = new Set(results.map(r => r.id));
+  for (const c of note.candidates) if (!seen.has(c.id)) results.push({ ...c, status: "budget", reason: "not-probed-before-deadline" });
+  if (!results.some(r => r.kind === "source")) results.push({ id: "source", kind: "source", status: "budget", reason: "not-probed-before-deadline" });
+  const decision = { ...decideVideoCandidates(results), schema: 9, at: Date.now(), revision: note.revision,
+    elapsed: Date.now() - started, requests: session.requests, bytes: session.bytes };
+  if (note.truncated) decision.status = "incomplete";
+  // 日志不包含 URL、token 或请求头。完整候选仅存在本机 QX 缓存。
+  console.log("[视频保存 v9] " + JSON.stringify({ status: decision.status, reason: decision.reason,
+    primary: decision.primary ? publicVideoResult(decision.primary) : null,
+    candidates: results.map(publicVideoResult) }));
+  persistVideoDecision(note, decision); notifyVideoAlternatives(decision);
+  return decision;
+}
+function isVideoSaveRequest() {
+  const req = videoHeaders($request.headers), res = videoHeaders($response.headers);
+  return $request.method === "GET" && $response.statusCode === 200 &&
+    /^discover\/[0-9]{1,3}(?:\.[0-9]{1,3}){1,2} \(iPhone; iOS [0-9]+(?:\.[0-9]+){0,2}; Scale\/[0-9]+(?:\.[0-9]+)?\)$/.test(req["user-agent"] || "") &&
+    !("range" in req) && !("if-range" in req) && req.referer === "https://app.xhs.cn/" &&
+    /^(?:video\/mp4|application\/octet-stream)(?:;|$)/i.test(res["content-type"] || "");
+}
+async function deliverVideoSave() {
+  if (!isVideoSaveRequest()) return {};
+  const hit = matchVideoSave(directVideoPath($request.url), Number(videoHeaders($response.headers)["content-length"]));
+  if (!hit) return {};
+  const decision = await resolveVideoDecision(hit.note), target = decision.primary?.url;
+  if (!target || directVideoPath(target) === directVideoPath($request.url)) return {};
+  const headers = {}, drop = new Set(["location", "cache-control", "pragma", "expires", "etag", "last-modified"]);
+  for (const [k, v] of Object.entries($response.headers || {})) if (!drop.has(k.toLowerCase())) headers[k] = v;
+  return { status: "HTTP/1.1 307 Temporary Redirect", headers: { ...headers, Location: target,
+    "Cache-Control": "no-store, private, max-age=0", Pragma: "no-cache" } };
+}
+function dispatchVideoSave() {
+  if (directVideoPath($request.url)) {
+    deliverVideoSave().then(result => $done(result), () => $done({}));
+  } else if ($response.body && /\/v10\/note\/video\/save(?:\?|$)/.test($request.url) && typeof $task !== "undefined") {
+    const obj = videoJson($response.body, null);
+    const notes = readVideoNotes().filter(n => n.id === obj?.data?.note_id);
+    if (!obj?.data || notes.length !== 1 || (obj.success === false) || (obj.code !== undefined && obj.code !== 0)) return rewriteResponse($response.body);
+    resolveVideoDecision(notes[0]).then(d => rewriteResponse($response.body, d.primary?.url), () => rewriteResponse($response.body));
+  } else rewriteResponse($response.body);
 }
 
 // 有界 MP4/MOV 元数据解析；只供保存探测使用，不转换媒体、不更改播放流。
@@ -900,10 +955,10 @@ function mp4Duration(bytes, mdhd) {
   const scale = mp4U32(bytes, scaleAt, mdhd.end);
   const ticks = version === 1 ? mp4U64(bytes, scaleAt + 4, mdhd.end) : mp4U32(bytes, scaleAt + 4, mdhd.end);
   const duration = ticks / scale * 1000;
-  if (!(scale > 0 && duration > 0 && duration < 3600000)) mp4Fail("media-duration");
+  if (!(scale > 0 && duration > 0 && Number.isFinite(duration))) mp4Fail("media-duration");
   return duration;
 }
-function mp4Rotation(bytes, tkhd) {
+function mp4Transform(bytes, tkhd) {
   mp4Need(bytes, tkhd.start, 4, tkhd.end);
   const version = bytes[tkhd.start];
   if (version !== 0 && version !== 1) mp4Fail("track-header-version");
@@ -911,9 +966,43 @@ function mp4Rotation(bytes, tkhd) {
   const m = Array.from({ length: 9 }, (_, i) => mp4U32(bytes, at + i * 4, tkhd.end) | 0);
   if (m[2] !== 0 || m[5] !== 0 || m[8] !== 1073741824) mp4Fail("video-transform");
   const rotations = [[65536, 0, 0, 65536], [0, 65536, -65536, 0], [-65536, 0, 0, -65536], [0, -65536, 65536, 0]];
-  const index = rotations.findIndex(r => r.every((v, i) => v === [m[0], m[1], m[3], m[4]][i]));
-  if (index < 0) mp4Fail("video-transform");
-  return index * 90; // 保留文件中的旋转和平移，不改写媒体；仅换算显示尺寸。
+  const actual = [m[0], m[1], m[3], m[4]];
+  for (const mirrored of [false, true]) {
+    const index = rotations.findIndex(r => r.map((v, i) => mirrored && i < 2 ? -v : v).every((v, i) => v === actual[i]));
+    if (index >= 0) return { rotation: index * 90, mirrored };
+  }
+  mp4Fail("video-transform"); // 非单位缩放/剪切尚未实现；不把它称为画质低。
+}
+
+function mp4PresentationDuration(bytes, track, movie, mediaDuration) {
+  const edts = mp4One(track, "edts", false);
+  if (!edts) return { duration: mediaDuration, edited: false };
+  const elst = mp4One(mp4Boxes(bytes, edts.start, edts.end), "elst");
+  const mvhd = mp4One(movie, "mvhd");
+  mp4Need(bytes, mvhd.start, 4, mvhd.end);
+  const mv = bytes[mvhd.start]; if (![0, 1].includes(mv)) mp4Fail("movie-header-version");
+  const scale = mp4U32(bytes, mvhd.start + (mv === 1 ? 20 : 12), mvhd.end);
+  mp4Need(bytes, elst.start, 8, elst.end);
+  const version = bytes[elst.start], count = mp4U32(bytes, elst.start + 4);
+  if (![0, 1].includes(version) || !count || count > 64 || !scale) mp4Fail("edit-list-structure");
+  const stride = version === 1 ? 20 : 12; mp4Need(bytes, elst.start + 8, count * stride, elst.end);
+  let ticks = 0;
+  for (let i = 0; i < count; i++) {
+    const at = elst.start + 8 + i * stride;
+    ticks += version === 1 ? mp4U64(bytes, at, elst.end) : mp4U32(bytes, at, elst.end);
+    const timeAt = at + (version === 1 ? 8 : 4);
+    if (version === 0) {
+      if ((mp4U32(bytes, timeAt, elst.end) | 0) < -1) mp4Fail("edit-media-time");
+    } else {
+      const high = mp4U32(bytes, timeAt, elst.end), low = mp4U32(bytes, timeAt + 4, elst.end);
+      if ((high & 0x80000000) && !(high === 0xffffffff && low === 0xffffffff)) mp4Fail("edit-media-time");
+      if (!(high & 0x80000000)) mp4U64(bytes, timeAt, elst.end);
+    }
+    const rateAt = at + (version === 1 ? 16 : 8);
+    if (mp4U16(bytes, rateAt, elst.end) !== 1 || mp4U16(bytes, rateAt + 2, elst.end) !== 0) mp4Fail("edit-rate-unsupported");
+  }
+  if (!Number.isSafeInteger(ticks) || ticks <= 0) mp4Fail("edit-duration");
+  return { duration: ticks * 1000 / scale, edited: true };
 }
 
 // 仅提取 hvcC 内 SPS 的 VUI 色彩字段；不读取视频载荷、不解码、不猜测 HDR。
@@ -1038,7 +1127,7 @@ function mp4HevcConfigColor(bytes, config, bitDepth) {
 }
 
 function mp4VideoSample(bytes, sample) {
-  if (!["hvc1", "avc1"].includes(sample.kind)) mp4Fail("video-sample-type");
+  if (!["hvc1", "avc1"].includes(sample.kind)) mp4Fail("video-sample-type-" + (/^[a-z0-9]{4}$/.test(sample.kind) ? sample.kind : "unknown"));
   mp4Need(bytes, sample.start, 78, sample.end);
   const config = mp4Boxes(bytes, sample.start + 78, sample.end, true);
   if (config.some(b => b.kind === "sinf")) mp4Fail("encrypted-video");
@@ -1097,7 +1186,7 @@ function mp4VideoSample(bytes, sample) {
   return { codec, width, height, bitDepth, dynamicRange };
 }
 function mp4AudioSample(bytes, sample) {
-  if (sample.kind !== "mp4a") mp4Fail("audio-sample-type");
+  if (!["mp4a", ".mp3"].includes(sample.kind)) mp4Fail("audio-sample-type");
   mp4Need(bytes, sample.start, 28, sample.end);
   const version = mp4U16(bytes, sample.start + 8, sample.end);
   let extension = sample.start + 28, channels = mp4U16(bytes, sample.start + 16, sample.end);
@@ -1109,6 +1198,7 @@ function mp4AudioSample(bytes, sample) {
     if (extension < sample.start + 64) mp4Fail("audio-v2-size");
   } else if (version !== 0) mp4Fail("audio-description-version");
   if (![1, 2].includes(channels)) mp4Fail("audio-channels");
+  if (sample.kind === ".mp3") return { codec: "mp3", channels };
   const config = mp4Boxes(bytes, extension, sample.end);
   if (config.some(b => b.kind === "sinf")) mp4Fail("encrypted-audio");
   const descriptors = config.filter(b => b.kind === "esds");
@@ -1122,7 +1212,7 @@ function mp4AudioSample(bytes, sample) {
   }
   const esds = mp4One(descriptors, "esds");
   if (mp4U32(bytes, esds.start, esds.end) !== 0 || !mp4AacDescriptor(bytes, esds.start + 4, esds.end)) mp4Fail("aac-descriptor");
-  return { channels };
+  return { codec: "aac", channels };
 }
 function parseOriginalMoov(bytes, size) {
   if (bytes.length > 1048576) mp4Fail("metadata-size-limit");
@@ -1149,16 +1239,20 @@ function parseOriginalMoov(bytes, size) {
     const descriptions = samples.map(s => handler === "vide" ? mp4VideoSample(bytes, s) : mp4AudioSample(bytes, s));
     if (descriptions.some(d => JSON.stringify(d) !== JSON.stringify(descriptions[0]))) mp4Fail("changing-sample-format");
     if (handler === "vide") {
-      const rotation = mp4Rotation(bytes, mp4One(track, "tkhd"));
+      const transform = mp4Transform(bytes, mp4One(track, "tkhd")), rotation = transform.rotation;
+      const presentation = mp4PresentationDuration(bytes, track, movie, duration);
       const { codec, width, height, bitDepth, dynamicRange } = descriptions[0];
-      videos.push({ codec, width: rotation % 180 ? height : width, height: rotation % 180 ? width : height, bitDepth, dynamicRange, duration, rotation });
+      const statistics = Math.abs(presentation.duration - duration) > 1 ?
+        { frameRate: null, videoBitrate: null } : mp4VideoStatistics(bytes, stbl, duration);
+      videos.push({ ...statistics, codec, width: rotation % 180 ? height : width, height: rotation % 180 ? width : height, bitDepth, dynamicRange,
+        duration: presentation.duration, rotation, mirrored: transform.mirrored, edited: presentation.edited });
     } else audios.push({ ...descriptions[0], duration });
   }
   if (videos.length !== 1 || audios.length > 8) mp4Fail("audio-video-track-count");
   // 无音轨的视频正常；多个 AAC 音轨逐一检查。声音短于画面也不是封装错误。
   return { ...videos[0], duration: Math.round(videos[0].duration), size,
     audioDuration: audios.length ? Math.round(Math.max(...audios.map(a => a.duration))) : 0,
-    audioChannels: audios[0]?.channels || 0, audioTracks: audios.length };
+    audioChannels: audios[0]?.channels || 0, audioTracks: audios.length, audioCodecs: [...new Set(audios.map(a => a.codec))] };
 }
 function mp4AacDescriptor(bytes, start, end) {
   const descriptor = (at, limit) => {
@@ -1186,65 +1280,21 @@ function mp4AacDescriptor(bytes, start, end) {
     bytes[decoder.start] === 64 && (bytes[decoder.start + 1] >>> 2) === 5;
 }
 
-function directVideoPath(url) {
-  const match = typeof url === "string" && url.match(/^https?:\/\/(?:sns-video-[a-z0-9-]+\.xhscdn\.com|sns-v[0-9]+\.(?:xhscdn|rednotecdn)\.com)(\/stream\/[0-9]+\/[0-9]+\/[0-9]+\/[A-Za-z0-9_-]+\.mp4)(?:\?[^#]*)?$/);
-  return match ? match[1] : null;
+// stsz 描述的实际视频样本字节数，不用整文件大小冒充视频码率。
+function mp4VideoStatistics(bytes, stbl, duration) {
+  const boxes = mp4Boxes(bytes, stbl.start, stbl.end);
+  const stsz = mp4One(boxes, "stsz", false);
+  if (!stsz) return { frameRate: null, videoBitrate: null };
+  mp4Need(bytes, stsz.start, 12, stsz.end);
+  const fixed = mp4U32(bytes, stsz.start + 4), count = mp4U32(bytes, stsz.start + 8);
+  let size = fixed * count;
+  if (!fixed) {
+    mp4Need(bytes, stsz.start + 12, count * 4, stsz.end);
+    size = 0;
+    for (let i = 0; i < count; i++) size += mp4U32(bytes, stsz.start + 12 + i * 4);
+  }
+  if (!Number.isSafeInteger(size) || !count || !size) return { frameRate: null, videoBitrate: null };
+  return { frameRate: count * 1000 / duration, videoBitrate: size * 8000 / duration };
 }
 
-async function rewriteDirectVideoSave() {
-  const requestHeaders = Object.fromEntries(Object.entries($request.headers || {}).map(([k,v]) => [k.toLowerCase(), String(v)]));
-  const responseHeaders = Object.fromEntries(Object.entries($response.headers || {}).map(([k,v]) => [k.toLowerCase(), String(v)]));
-  // 基于用户 9.53 版抓包的窄匹配。播放器/预加载 UA、Range 和未知请求一律原样放行。
-  if ($request.method !== "GET" || $response.statusCode !== 200 ||
-      !/^discover\/9\.53 \(iPhone;/.test(requestHeaders["user-agent"] || "") ||
-      "range" in requestHeaders || "if-range" in requestHeaders ||
-      requestHeaders.referer !== "https://app.xhs.cn/" ||
-      !/^(?:video\/mp4|application\/octet-stream)(?:;|$)/i.test(responseHeaders["content-type"] || "")) return {};
-  const path = directVideoPath($request.url);
-  if (!path) return {};
-  const cache = JSON.parse($.getdata("redBookVideoFeed") || "null");
-  const match = findSaveMatch(cache, path, Number(responseHeaders["content-length"]));
-  if (!match) return {};
-  console.log("[原视频保存 v8.3] 命中独立保存下载请求");
-  const originalUrl = await resolveOriginalSave(JSON.stringify({ data: { note_id: match.entry.id } }), match.candidate);
-  let target = originalUrl;
-  if (!target) {
-    // 原生保存可能选中相册不支持的流；仅保存请求可回到旧版已验证的兼容候选。
-    const fallbackPath = directVideoPath(match.entry.url);
-    const fallback = findSaveMatch(cache, fallbackPath);
-    if (match.entry.save_cache_version === 8 && fallbackPath !== path &&
-        fallback?.entry.id === match.entry.id) target = match.entry.url;
-    if (!target) {
-      console.log("[原视频保存 v8.3] 原视频未就绪，放行原下载");
-      return {};
-    }
-  }
-  // response-header 不替换响应体，保留原 Content-Length/Type 等实体字段。
-  // 禁止缓存 307，避免把这次保存的跳转复用于后续播放器请求。
-  const headers = {};
-  const replaced = new Set(["location", "cache-control", "pragma", "expires", "etag", "last-modified"]);
-  for (const [key, value] of Object.entries($response.headers || {})) {
-    if (!replaced.has(key.toLowerCase())) headers[key] = value;
-  }
-  headers.Location = target;
-  headers["Cache-Control"] = "no-store, private, max-age=0";
-  headers.Pragma = "no-cache";
-  console.log(originalUrl ? "[原视频保存 v8.3] 独立下载已返回 307 原视频跳转；播放请求未改动" :
-    "[原视频保存 v8.3] 原文件不可用，独立下载已返回 307 兼容流兜底；播放请求未改动");
-  return { status: "HTTP/1.1 307 Temporary Redirect", headers };
-}
-
-if (directVideoPath($request.url)) {
-  rewriteDirectVideoSave().then(result => $done(result), () => {
-    console.log("[原视频保存 v8.3] 下载探测失败，放行原下载");
-    $done({});
-  });
-} else if ($response.body && /\/v10\/note\/video\/save(?:\?|$)/.test($request.url) &&
-    typeof $task !== "undefined" && typeof $task.fetch === "function") {
-  resolveOriginalSave($response.body).then(
-    originalUrl => rewriteResponse($response.body, originalUrl),
-    () => rewriteResponse($response.body)
-  );
-} else {
-  rewriteResponse($response.body);
-}
+dispatchVideoSave();
