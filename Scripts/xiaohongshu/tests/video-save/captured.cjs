@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {run,read,source,headers}=require('./harness.cjs');
+const {run,read,source,headers,mode}=require('./harness.cjs');
 const base='work/six-save-investigation/';
 const entry=i=>JSON.parse(read(base+`entry-${i}.private.json`));
 const network=JSON.parse(read('work/save-pipeline-lab/origin-network-mobile.private.json'));
@@ -25,8 +25,10 @@ const capturedFetch=async req=>{
   assert.equal(played.calls.length,0);
   const opts={state,headerOnly:true,url:e.request.url,requestHeaders:headers(e.request.headers),responseHeaders:headers(e.response.headers),fetch:capturedFetch};
   const saved=await run({},opts);assert.equal(saved.doneCalls.length,1);
+  assert.equal(played.notifications.length,0);assert.equal(saved.notifications.length,0);
   const notes=JSON.parse(saved.state.redBookVideoFeed),id=JSON.parse(read(base+`note-${save}.private.json`)).id;
   const decision=notes.find(n=>n.id===id).decision;assert(decision);
+  assert.equal(decision.mode,mode);assert.equal(decision.policy,'9.1.0');
   if(save===186)assert(decision.results.some(r=>r.label==='337'&&r.status==='unsupported'));
   if(save===201)assert(decision.results.some(r=>r.kind==='source'&&r.reason==='audio-requires-conversion-or-device-validation'));
   if(save!==201)assert(decision.results.some(r=>r.kind==='source'&&r.status==='verified'));
@@ -55,6 +57,6 @@ const capturedFetch=async req=>{
   }
   proofs.push({save,status:decision.status,primary:decision.primary?.label,alternatives:decision.alternatives.map(x=>x.label),results:decision.results.map(x=>({label:x.label,status:x.status,reason:x.reason}))});
  }
- fs.mkdirSync('work/quality-validation',{recursive:true});fs.writeFileSync('work/quality-validation/captured-proof.json',JSON.stringify(proofs,null,2));
- console.log('PASS six captured feeds/downloads, native media unchanged, fresh/cached v10 API, error responses, request guards and redirect termination.');
+ fs.mkdirSync('work/quality-validation',{recursive:true});fs.writeFileSync(`work/quality-validation/captured-${mode}-v9.1.0.json`,JSON.stringify(proofs,null,2));
+ console.log(`PASS ${mode}: six captured feeds/downloads, no notifications, native media unchanged, v10 API, errors, guards and redirect termination.`);
 })().catch(e=>{console.error(e);process.exitCode=1;});

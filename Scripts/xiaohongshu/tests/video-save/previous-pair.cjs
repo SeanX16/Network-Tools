@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs');
-const {run,read,headers}=require('./harness.cjs');
+const {run,read,headers,mode}=require('./harness.cjs');
 const root='work/save-720-two-posts/',entry=i=>JSON.parse(read(root+`entry-${i}.private.json`));
 (async()=>{
  for(const [feed,save,page,full,types]of [[160,180,181,183,[338,339]],[199,261,265,280,[617,618]]]){
@@ -16,7 +16,8 @@ const root='work/save-720-two-posts/',entry=i=>JSON.parse(read(root+`entry-${i}.
   }});
   const d=JSON.parse(out.state.redBookVideoFeed).find(n=>n.id===note.id).decision;
   if(full===183){for(const id of ['338','339'])assert(d.results.some(r=>r.label===id&&r.reason==='mp4:video-sample-type-ef51'));assert.equal(d.primary.kind,'source');}
-  else{assert.equal(d.primary.kind,'source');assert(d.alternatives.some(c=>c.label==='618'));assert(!d.alternatives.some(c=>c.label==='617'));assert.equal(out.notifications.length,1);assert(out.notifications[0][3]['open-url'].includes('_618.mp4'));}
+  else{assert.equal(d.primary.label,mode==='quality'?'618':'617');assert.equal(d.primary.info.width,1080);assert.equal(d.alternatives.length,0);}
+  assert.equal(out.notifications.length,0);
  }
- console.log('PASS prior real 720/1080 pairs: actual EF51 excluded; standard 1080 HEVC retained beside original without claiming visual winner.');
+ console.log(`PASS ${mode}: actual EF51 excluded; prior 1080 pair selects ${mode==='quality'?'618 (higher bitrate)':'617 (smaller file)'} without notifications.`);
 })().catch(e=>{console.error(e);process.exitCode=1;});

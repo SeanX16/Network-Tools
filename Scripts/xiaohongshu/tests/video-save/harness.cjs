@@ -1,7 +1,8 @@
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 const root = require('node:path').resolve(__dirname, '../..');
 const read = name => fs.readFileSync(require('node:path').join(root, name), 'utf8');
-const source = read('outputs/xhs-quality-preview.js');
+const mode = process.env.XHS_SAVE_MODE || 'quality';
+const source = read(mode === 'space' ? 'outputs/xhs-space-preview.js' : 'outputs/xhs-quality-preview.js');
 async function run(input, options = {}) {
   const state = {...options.state}, calls = [], logs = [], notifications = [], doneCalls = [];
   let finish; const done = new Promise(resolve => { finish = resolve; });
@@ -20,4 +21,4 @@ async function run(input, options = {}) {
   const result = await done;
   return {result,body:result?.body===undefined?undefined:JSON.parse(result.body),state,calls,logs,notifications,doneCalls,ctx};
 }
-module.exports = {run,read,source,root,headers: hs=>Object.fromEntries(hs.map(h=>[h.name.toLowerCase(),h.value]))};
+module.exports = {run,read,source,root,mode,headers: hs=>Object.fromEntries(hs.map(h=>[h.name.toLowerCase(),h.value]))};

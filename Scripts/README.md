@@ -38,7 +38,7 @@
 
 ## 小红书整合版
 
-- [当前版本、安装与回退](Xiaohongshu-Merged.md)：v9.0-test.1 手机测试版。
+- [省空间版](Xiaohongshu-Space.conf) / [画质优先版](Xiaohongshu-Quality.conf)：v9.1.0，两份都可添加，每次只启用一份。
+- [使用、切换与回退](Xiaohongshu-Merged.md)。
 - [模块源码与构建测试](xiaohongshu/README.md)。
-- [固定 v8.3 回退配置](Xiaohongshu-Rollback-v8.3.conf)：脚本固定到旧提交。
-
+- [固定 v8.3 回退配置](Xiaohongshu-Rollback-v8.3.conf)。

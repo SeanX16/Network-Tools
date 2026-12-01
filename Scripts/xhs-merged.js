@@ -3,7 +3,7 @@
 // 基线 blob：8b3e6927bc6ad6a8efb52e685284c683e09578d0
 // 修复：https://github.com/SeanX16/Network-Tools/blob/main/Scripts/xhs-hd-save.js
 // 修复基线 blob：2d264b506e2aa6ef513c976df46ed5bb21e8d8a0
-// v9.0-test.1（2026-12-01）：收集候选、验证格式、比较证据；存在取舍时保留备选。
+// v9.1.0（2026-12-01）：省空间 / 画质优先两个独立构建；不自动发送候选通知。
 
 /**
  * @author fmz200
@@ -669,40 +669,45 @@ function matchVideoSave(path, size) {
   if (hits.length !== 1 || (size !== undefined && hits[0].candidate.size !== size)) return null;
   return hits[0];
 }
-// 比较层不接触 HTTP、缓存和 App 当前选择；没有“原文件至少比 App 大”的条件。
-// 元数据只能支持有限比较。存在分辨率/压缩/帧率取舍时保留多个候选，不宣称视觉胜负。
+// 两个构建共用选择器。固定次序，不训练模型、不依据内部版本号，不声称已进行视觉评测。
+const VIDEO_SAVE_POLICY = "9.1.0";
+const VIDEO_SAVE_MODE = /* @save-mode */ "quality";
 function saveCapability(info) {
   const reasons = [];
   if ((info.audioCodecs || []).some(c => c !== "aac")) reasons.push("audio-requires-conversion-or-device-validation");
   return { allowed: reasons.length === 0, reasons };
 }
-function qualityComparable(a, b) {
-  return a.codec === b.codec && a.bitDepth === b.bitDepth && a.dynamicRange === b.dynamicRange &&
-    [a.videoBitrate, b.videoBitrate, a.frameRate, b.frameRate].every(x => Number.isFinite(x) && x > 0) &&
-    Math.abs(a.width / a.height - b.width / b.height) < 0.01;
+function videoPositive(value) { return Number.isFinite(value) && value > 0 ? value : 0; }
+function videoSpecification(info) {
+  // 29.97 和 30 等按整数帧率处理，避免微小时间基误差压过文件体积或码率。
+  // 高位深和已识别 HDR 优先保留；不同 HDR 制式之间不再打分。
+  return [info.width * info.height, Math.round(videoPositive(info.frameRate)),
+    videoPositive(info.bitDepth), /^(?:HDR10-PQ|HLG|DolbyVision-8\.[14])$/.test(info.dynamicRange) ? 1 : 0];
 }
-function metadataDominates(a, b) {
-  if (!qualityComparable(a, b)) return false;
-  // 不换算 H.264/HEVC 的码率，不把 HDR 当作 SDR 的优先级，也不跨不同帧率比较。
-  if (Math.abs(a.frameRate - b.frameRate) > 0.01) return false;
-  const areaA = a.width * a.height, areaB = b.width * b.height;
-  return areaA >= areaB && a.videoBitrate >= b.videoBitrate &&
-    (areaA > areaB || a.videoBitrate > b.videoBitrate);
+function compareVideoCandidates(a, b) {
+  const specA = videoSpecification(a.info), specB = videoSpecification(b.info);
+  for (let i = 0; i < specA.length; i++) if (specA[i] !== specB[i]) return specB[i] - specA[i];
+  if (VIDEO_SAVE_MODE === "space") {
+    if (a.info.size !== b.info.size) return a.info.size - b.info.size;
+  } else {
+    // 码率只是简单代理指标；不虚构跨编码的换算系数。缺失码率排在已知正码率之后。
+    const bitrate = videoPositive(b.info.videoBitrate) - videoPositive(a.info.videoBitrate);
+    if (bitrate) return bitrate;
+    if (a.info.size !== b.info.size) return b.info.size - a.info.size;
+  }
+  // 数值完全相同时用稳定身份作最后排序，不让探测返回顺序影响结果。
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 function decideVideoCandidates(results) {
-  const valid = results.filter(r => r.status === "verified");
-  const frontier = valid.filter(b => !valid.some(a => a !== b && metadataDominates(a.info, b.info)));
-  // 这里只决定一次 HTTP 响应先交付哪份，不把顺序当作“已经证明最清晰”。
-  // 原文件也可能被其他候选支配；只有仍处于互有优劣集合中才采用保真来源作默认交付。
-  const ordered = [...frontier].sort((a, b) => (b.kind === "source") - (a.kind === "source") ||
-    b.info.width * b.info.height - a.info.width * a.info.height || a.id.localeCompare(b.id));
+  const valid = results.filter(r => r.status === "verified" && r.info &&
+    [r.info.width, r.info.height, r.info.size].every(x => Number.isFinite(x) && x > 0));
+  const ordered = [...valid].sort(compareVideoCandidates);
   const unresolved = results.some(r => ["unverified", "budget"].includes(r.status));
-  return { primary: ordered[0] || null, alternatives: ordered.slice(1),
-    verified: valid, results,
-    status: !valid.length ? "no-verified-candidate" : unresolved ? "incomplete" : frontier.length > 1 ? "tradeoff" : "metadata-leading",
-    reason: !valid.length ? "保留服务器下载；没有已验证候选" : frontier.length > 1 ?
-      "候选互有优劣，先交付一份并保留其他版本；未判定视觉胜负" :
-      "按已验证元数据优先交付；不等于完成画面清晰度评测" };
+  return { policy: VIDEO_SAVE_POLICY, mode: VIDEO_SAVE_MODE, primary: ordered[0] || null, alternatives: [],
+    verified: valid, results, status: !valid.length ? "no-verified-candidate" : unresolved ? "incomplete" : "selected",
+    reason: !valid.length ? "保留服务器下载；没有已验证候选" : VIDEO_SAVE_MODE === "space" ?
+      "优先保留视频规格，同规格选较小文件；未进行画面清晰度评测" :
+      "优先保留视频规格，同规格选较高视频码率；未进行画面清晰度评测" };
 }
 function publicVideoResult(result) {
   return { id: result.id, label: result.label, kind: result.kind, status: result.status,
@@ -775,7 +780,8 @@ async function inspectVideoCandidate(candidate, note, session) {
 }
 function cachedVideoDecision(note) {
   const d = note.decision;
-  return d?.schema === 9 && d.revision === note.revision && Number.isFinite(d.at) &&
+  return d?.schema === 9 && d.policy === VIDEO_SAVE_POLICY && d.mode === VIDEO_SAVE_MODE &&
+    d.revision === note.revision && Number.isFinite(d.at) &&
     Date.now() >= d.at && Date.now() - d.at < VIDEO_SAVE.decisionTtl &&
     d.primary?.status === "verified" && videoUrl(d.primary.url) ? d : null;
 }
@@ -787,12 +793,6 @@ function persistVideoDecision(note, decision) {
     verified: decision.verified.map(delivery), results: decision.results.map(publicVideoResult) };
   $.setdata(JSON.stringify(notes), VIDEO_SAVE.cacheKey);
 }
-function notifyVideoAlternatives(decision) {
-  if (typeof $notify !== "function" || !decision.alternatives.length) return;
-  const alternative = decision.alternatives[0];
-  $notify("小红书：另有可保存候选", `${decision.alternatives.length} 份备选，未自动写入相册`,
-    "当前候选互有优劣。点击打开一份备选，其他已验证版本可用候选查看任务读取。", { "open-url": alternative.url });
-}
 async function resolveVideoDecision(note) {
   const cached = cachedVideoDecision(note);
   if (cached) return cached;
@@ -802,7 +802,7 @@ async function resolveVideoDecision(note) {
     // 预估尺寸/码率只用于有限预算内的探测顺序，不用于排除或最终质量结论。
     const queue = [...note.candidates].sort((a, b) =>
       (b.declared.width * b.declared.height || 0) - (a.declared.width * a.declared.height || 0) ||
-      (b.declared.bitrate || 0) - (a.declared.bitrate || 0));
+      (VIDEO_SAVE_MODE === "space" ? a.size - b.size : (b.declared.bitrate || 0) - (a.declared.bitrate || 0)));
     const worker = async () => {
       while (queue.length && session.active) {
         const result = await inspectVideoCandidate(queue.shift(), note, session);
@@ -821,10 +821,10 @@ async function resolveVideoDecision(note) {
     elapsed: Date.now() - started, requests: session.requests, bytes: session.bytes };
   if (note.truncated) decision.status = "incomplete";
   // 日志不包含 URL、token 或请求头。完整候选仅存在本机 QX 缓存。
-  console.log("[视频保存 v9] " + JSON.stringify({ status: decision.status, reason: decision.reason,
+  console.log(`[视频保存 ${VIDEO_SAVE_POLICY} ${VIDEO_SAVE_MODE}] ` + JSON.stringify({ status: decision.status, reason: decision.reason,
     primary: decision.primary ? publicVideoResult(decision.primary) : null,
     candidates: results.map(publicVideoResult) }));
-  persistVideoDecision(note, decision); notifyVideoAlternatives(decision);
+  persistVideoDecision(note, decision);
   return decision;
 }
 function isVideoSaveRequest() {

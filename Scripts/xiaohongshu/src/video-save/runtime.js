@@ -65,7 +65,8 @@ async function inspectVideoCandidate(candidate, note, session) {
 }
 function cachedVideoDecision(note) {
   const d = note.decision;
-  return d?.schema === 9 && d.revision === note.revision && Number.isFinite(d.at) &&
+  return d?.schema === 9 && d.policy === VIDEO_SAVE_POLICY && d.mode === VIDEO_SAVE_MODE &&
+    d.revision === note.revision && Number.isFinite(d.at) &&
     Date.now() >= d.at && Date.now() - d.at < VIDEO_SAVE.decisionTtl &&
     d.primary?.status === "verified" && videoUrl(d.primary.url) ? d : null;
 }
@@ -77,12 +78,6 @@ function persistVideoDecision(note, decision) {
     verified: decision.verified.map(delivery), results: decision.results.map(publicVideoResult) };
   $.setdata(JSON.stringify(notes), VIDEO_SAVE.cacheKey);
 }
-function notifyVideoAlternatives(decision) {
-  if (typeof $notify !== "function" || !decision.alternatives.length) return;
-  const alternative = decision.alternatives[0];
-  $notify("小红书：另有可保存候选", `${decision.alternatives.length} 份备选，未自动写入相册`,
-    "当前候选互有优劣。点击打开一份备选，其他已验证版本可用候选查看任务读取。", { "open-url": alternative.url });
-}
 async function resolveVideoDecision(note) {
   const cached = cachedVideoDecision(note);
   if (cached) return cached;
@@ -92,7 +87,7 @@ async function resolveVideoDecision(note) {
     // 预估尺寸/码率只用于有限预算内的探测顺序，不用于排除或最终质量结论。
     const queue = [...note.candidates].sort((a, b) =>
       (b.declared.width * b.declared.height || 0) - (a.declared.width * a.declared.height || 0) ||
-      (b.declared.bitrate || 0) - (a.declared.bitrate || 0));
+      (VIDEO_SAVE_MODE === "space" ? a.size - b.size : (b.declared.bitrate || 0) - (a.declared.bitrate || 0)));
     const worker = async () => {
       while (queue.length && session.active) {
         const result = await inspectVideoCandidate(queue.shift(), note, session);
@@ -111,10 +106,10 @@ async function resolveVideoDecision(note) {
     elapsed: Date.now() - started, requests: session.requests, bytes: session.bytes };
   if (note.truncated) decision.status = "incomplete";
   // 日志不包含 URL、token 或请求头。完整候选仅存在本机 QX 缓存。
-  console.log("[视频保存 v9] " + JSON.stringify({ status: decision.status, reason: decision.reason,
+  console.log(`[视频保存 ${VIDEO_SAVE_POLICY} ${VIDEO_SAVE_MODE}] ` + JSON.stringify({ status: decision.status, reason: decision.reason,
     primary: decision.primary ? publicVideoResult(decision.primary) : null,
     candidates: results.map(publicVideoResult) }));
-  persistVideoDecision(note, decision); notifyVideoAlternatives(decision);
+  persistVideoDecision(note, decision);
   return decision;
 }
 function isVideoSaveRequest() {

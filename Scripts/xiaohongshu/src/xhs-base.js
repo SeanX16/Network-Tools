@@ -3,7 +3,7 @@
 // 基线 blob：8b3e6927bc6ad6a8efb52e685284c683e09578d0
 // 修复：https://github.com/SeanX16/Network-Tools/blob/main/Scripts/xhs-hd-save.js
 // 修复基线 blob：2d264b506e2aa6ef513c976df46ed5bb21e8d8a0
-// v9.0-test.1（2026-12-01）：收集候选、验证格式、比较证据；存在取舍时保留备选。
+// v9.1.0（2026-12-01）：省空间 / 画质优先两个独立构建；不自动发送候选通知。
 
 /**
  * @author fmz200

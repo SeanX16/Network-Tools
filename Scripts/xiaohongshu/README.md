@@ -1,20 +1,18 @@
 # 小红书整合脚本源码
 
-当前发布：v9.0-test.1（2026-12-01，手机测试版）。[使用与回退说明](../Xiaohongshu-Merged.md)。
+当前版本 v9.1.0，提供省空间和画质优先两个独立重写订阅。[安装、切换与回退](../Xiaohongshu-Merged.md)。
 
-`src/xhs-base.js` 保留整合入口；`src/video-save` 将候选收集、文件解析、质量证据比较、请求交付与候选任务分开维护。原作者信息保留在源码顶部。
-
-## 构建和检查
-
-在本目录执行（Python 3.10+、现代 Node.js）：
+在此目录执行（Python 3.10+、现代 Node.js）：
 
 ```sh
 python tools/build.py
 node tests/video-save/run.cjs --unit
 ```
 
-构建得到 `outputs/xhs-quality-preview.js` 和 `outputs/xhs-quality-candidates.js`。前者与本次发布的 `../xhs-merged-v9.0-test.1.js` 内容一致，后者与 `../xhs-quality-candidates-v9.0-test.1.js` 一致。默认构建不会修改线上文件。
+构建会生成两个版本脚本、`Xiaohongshu-Quality.conf`、`Xiaohongshu-Space.conf` 和画质版的旧入口别名 `Xiaohongshu-Merged.conf`，均位于 `outputs`。版本由 `src/video-save/selection.js` 的策略版本定义；两个脚本只在内置模式常量上不同，其余实现共用。配置模板在 `src/quantumult-x.conf`，不在发布时临时叠加规则。
 
-所有测试代码均已版本管理。完整测试 `node tests/video-save/run.cjs` 需要未公开的 `work` 抓包和媒体样本；公开检出可独立运行两组单元测试，不能把它们等同于完整回归。
+`src/xhs-base.js` 保留整合入口与原作者信息，`src/video-save` 分离候选收集、格式解析、固定排序与交付。旧候选手动任务仅为历史兼容保留，两份订阅都不会调用它或自动发送候选通知。
 
-修改源文件后构建和检查，使用新的版本文件名发布，并更新订阅引用。不要直接修改已发布版本文件。回退用固定提交脚本的 v8.3 订阅；正式入口需要恢复时提交一个恢复变更，不改写既有历史。
+所有测试代码进入 Git。公开检出可运行三个单元测试套件；完整测试 `node tests/video-save/run.cjs` 还需要未公开的 `work` 抓包与媒体样本，会对两个模式分别回归，并检查真实候选的跨模式连续切换。无私人样本时不能宣称完整测试通过。
+
+发布使用版本文件名，后续更新不要覆盖旧版本脚本。固定 v8.3 回退配置保留；需要恢复入口时通过新提交恢复，不删除版本历史。
